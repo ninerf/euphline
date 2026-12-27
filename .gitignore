@@ -1,0 +1,8 @@
+/target
+/.tools
+/.rustup
+/*.exe
+/__pycache__
+/*.log
+/*.cmd
+/test*

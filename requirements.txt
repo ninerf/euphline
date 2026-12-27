@@ -1,0 +1,9 @@
+av==16.1.0
+ctranslate2==4.9.4
+faster-whisper==1.2.1
+numpy==2.5.5
+nvidia-cublas-cu12==12.4.5.8
+nvidia-cuda-nvrtc-cu12==12.9.86
+nvidia-cudnn-cu12==9.1.0.70
+nvidia-ml-py==13.620.70
+onnxruntime==1.32.0
