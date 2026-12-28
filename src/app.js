@@ -12,7 +12,7 @@ function report(e){statusLine.textContent=e.message||String(e)}
 window.onunhandledrejection=e=>report(e.reason)
 function lock(value){
  busy=value
- for(const id of ['pick','browse','rec','mode','profile','export'])$(id).disabled=value
+ for(const id of ['pick','browse','rec','mode','profile','meeting','identify','voices','export'])$(id).disabled=value
  $('recent').inert=value
 }
 function stamp(t){return new Date(Math.round(t*1000)).toISOString().slice(11,23).replace('.',',')}
@@ -27,7 +27,10 @@ function paint(){
   clock.onclick=()=>{audio.currentTime=s.start;audio.play()}
   edit.dir='rtl';edit.lang='fa';edit.contentEditable=busy?'false':'plaintext-only';edit.textContent=s.text
   edit.oninput=()=>{s.text=edit.innerText;dirty=true;statusLine.textContent='Saving…';clearTimeout(timer);timer=setTimeout(save,500)}
-  box.append(clock,edit);content.append(box)
+  const side=document.createElement('span'),who=document.createElement('button')
+  side.className='speaker';who.textContent=s.speaker||'+ Speaker';who.disabled=busy
+  who.onclick=()=>speakerMenu(i)
+  side.append(clock,who);box.append(side,edit);content.append(box)
  })
  $('rows').replaceChildren(content);active=-1
  $('hint').textContent=rows.length+' segments · '+count+' flagged for review (amber dot) · Click a time to play, text to edit'
@@ -81,7 +84,7 @@ async function importFile(file){
  if(!file||busy||recording)return
  await save();lock(true);statusLine.textContent='Importing recording…'
  let m
- try{m=await json('new',post(file,{'X-Name':encodeURIComponent(file.name),'X-Mode':$('mode').value,'X-Profile':$('profile').value}))}finally{lock(false)}
+ try{m=await json('new',post(file,{'X-Meeting':$('meeting').checked?'1':'0','X-Name':encodeURIComponent(file.name),'X-Mode':$('mode').value,'X-Profile':$('profile').value}))}finally{lock(false)}
  await openJob(m)
 }
 $('file').onchange=e=>{importFile(e.target.files[0]);e.target.value=''}
@@ -111,8 +114,8 @@ $('export').onclick=async()=>{
  let data
  if(f==='Word')data=await (await request(current.id+'/word',post(''))).blob()
  else if(f==='JSON')data=JSON.stringify(rows,null,2)
- else if(f==='SRT')data=rows.map((s,i)=>[i+1,stamp(s.start)+' --> '+stamp(s.end),s.text,''].join('\n')).join('\n')
- else data=rows.map(s=>s.text).join('\n')
+ else if(f==='SRT')data=rows.map((s,i)=>[i+1,stamp(s.start)+' --> '+stamp(s.end),labelled(s),''].join('\n')).join('\n')
+ else data=rows.map(labelled).join('\n')
  const link=document.createElement('a')
  link.href=URL.createObjectURL(new Blob([data]));link.download=decodeURIComponent(current.name).replace(/\.[^.]+$/,'')+'.'+(f==='Word'?'docx':f.toLowerCase());link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
@@ -127,3 +130,59 @@ for(const h of [6,12,24,16,36,64,44,21,32,58,87,104,75,38,21,45,68,33,18,26,12,6
 }
 historyList();gpu();setInterval(gpu,4000)
 
+function labelled(s){return (s.speaker?s.speaker+': ':'')+s.text}
+async function voice(q){
+ const res=await json(current.id+'/voices',post(JSON.stringify(q)))
+ if(res.error)throw Error(res.error)
+ return res
+}
+async function speakerMenu(index){
+ if(busy)return
+ await save()
+ const {names}=await voice({op:'list'})
+ const dialog=document.createElement('dialog')
+ dialog.style='border:1px solid var(--line);border-radius:18px;background:var(--rail);color:var(--ink);max-width:380px;padding:24px'
+ const title=document.createElement('h2')
+ title.textContent=index==null?'Saved voices':'Who is speaking?'
+ dialog.append(title)
+ function button(text,action){
+  const b=document.createElement('button');b.textContent=text;b.style.margin='4px'
+  b.onclick=async()=>{dialog.close();await action()};dialog.append(b)
+ }
+ const note=document.createElement('p')
+ note.textContent=index==null?'Select a name to forget its local voice profile. Existing transcript labels stay. Use + Speaker on a segment to add a voice.':'Choose a saved name or type a label. Save a voice only with permission, using 3-9 seconds of clear speech from one person. Profiles stay on this PC.'
+ dialog.append(note)
+ async function assign(name){rows[index].speaker=name;rows[index].manual=true;dirty=true;paint();await save()}
+ for(const name of names)button(name,async()=>{
+  if(index!=null)return assign(name)
+  if(confirm('Forget '+name+'?'))await voice({op:'forget',name})
+ })
+ if(index!=null){
+  const input=document.createElement('input');input.placeholder='Speaker name';input.maxLength=60
+  input.style='display:block;width:90%;padding:10px;margin:12px 0'
+  dialog.append(input)
+  button('Label only',()=>assign(input.value.trim()))
+  button('Save voice',async()=>{
+   const name=input.value.trim()
+   if(names.includes(name)&&!confirm('Replace the saved sample for '+name+'?'))return
+   lock(true)
+   try{await voice({op:'enroll',index,name})}finally{lock(false)}
+   await assign(name)
+  })
+ }
+ button('Close',()=>{})
+ dialog.onclose=()=>dialog.remove()
+ document.body.append(dialog);dialog.showModal()
+}
+$('voices').onclick=()=>speakerMenu(null)
+$('identify').onclick=async()=>{
+ if(busy)return
+ await save();lock(true);paint()
+ try{
+  if(!(await voice({op:'list'})).names.length)throw Error('Click + Speaker next to a timestamp to save a voice first.')
+  statusLine.textContent='Identifying speakers locally...'
+  const {labels}=await voice({op:'match'})
+  rows.forEach((s,i)=>{if(!s.manual)s.speaker=labels[i]})
+  dirty=true;await save()
+ }finally{lock(false);paint()}
+}

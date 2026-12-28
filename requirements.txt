@@ -7,3 +7,4 @@ nvidia-cuda-nvrtc-cu12==12.9.86
 nvidia-cudnn-cu12==9.1.0.70
 nvidia-ml-py==13.620.70
 onnxruntime==1.32.0
+sherpa-onnx==2.0.4

@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::{
     env,
     fs::{self, File},
-    io::{self, Read},
+    io::{self, Read, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -89,6 +89,7 @@ fn dispatch(mut r: Request, url: &str, root: &Path, busy: &Arc<AtomicBool>) -> R
                     .map(|h| h.value.to_string())
                     .unwrap_or_default()
             };
+            let meeting = if get("X-Meeting")=="1" {"1"} else {"0"};
             let name = get("X-Name");
             let mode = get("X-Mode");
             let profile = get("X-Profile");
@@ -106,7 +107,7 @@ fn dispatch(mut r: Request, url: &str, root: &Path, busy: &Arc<AtomicBool>) -> R
             fs::write(job.join("meta.json"), &meta)?;
             fs::write(job.join("status.json"), r#"{"stage":"Starting","pct":0}"#)?;
             let mut child = task(root, &job)
-                .args([mode, profile])
+                .args([mode, profile,meeting.into()])
                 .stderr(Stdio::from(File::create(job.join("worker.log"))?))
                 .spawn()?;
             let flag = busy.clone();
@@ -136,6 +137,17 @@ fn dispatch(mut r: Request, url: &str, root: &Path, busy: &Arc<AtomicBool>) -> R
     }
     let job = jobs.join(id);
     match action {
+        "voices" if post && job.join("meta.json").is_file() => {
+            let mut bytes=Vec::new();
+            r.as_reader().take(4096).read_to_end(&mut bytes)?;
+            let mut child=hidden(root.join(".venv/Scripts/python.exe"))
+                .arg(root.join("euphline/speakers.py")).current_dir(job)
+                .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+            child.stdin.take().unwrap().write_all(&bytes)?;
+            let out=child.wait_with_output()?;
+            if !out.status.success(){return invalid(r);}
+            reply(r,out.stdout,jsonmime)
+        }
         "audio" => {
             let file = File::open(job.join("audio.wav"))?;
             std::thread::spawn(move || {
