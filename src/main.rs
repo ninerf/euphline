@@ -1,4 +1,4 @@
-﻿#![windows_subsystem = "windows"]
+#![windows_subsystem = "windows"]
 use serde_json::{Value, json};
 use std::{
     env,
@@ -39,7 +39,7 @@ fn invalid(r: Request) -> Result<()> {
 fn task(root: &Path, job: &Path) -> Command {
     let mut c = hidden(root.join(".venv/Scripts/python.exe"));
     c.current_dir(job)
-        .arg(root.join("ava/worker.py"))
+        .arg(root.join("euphline/worker.py"))
         .env("HF_HUB_OFFLINE", "1");
     c
 }
@@ -51,11 +51,12 @@ fn dispatch(mut r: Request, url: &str, root: &Path, busy: &Arc<AtomicBool>) -> R
         && !r
             .headers()
             .iter()
-            .any(|h| h.field.equiv("X-Ava") && h.value.as_str() == "1")
+            .any(|h| h.field.equiv("X-Euphline") && h.value.as_str() == "1")
     {
         return invalid(r);
     }
     match url {
+        "logo.svg" => return reply(r, include_str!("../logos/pulse.svg"), "image/svg+xml"),
         "" => return reply(r, include_str!("index.html"), "text/html; charset=utf-8"),
         "app.js" => return reply(r, include_str!("app.js"), "text/javascript; charset=utf-8"),
         "gpu" => {
@@ -169,7 +170,7 @@ fn dispatch(mut r: Request, url: &str, root: &Path, busy: &Arc<AtomicBool>) -> R
     }
 }
 fn main() -> Result<()> {
-    let root = env::var_os("AVA_HOME")
+    let root = env::var_os("EUPHLINE_HOME").or_else(|| env::var_os("AVA_HOME"))
         .map(PathBuf::from)
         .unwrap_or_else(|| env::current_exe().unwrap().parent().unwrap().to_owned());
     fs::create_dir_all(root.join("studio"))?;
@@ -178,7 +179,7 @@ fn main() -> Result<()> {
     let prefix = format!("/{}/", random());
     let url = format!("http://{addr}{prefix}");
     if env::args().any(|s| s == "--test") {
-        fs::write(root.join("ava/test.url"), &url)?;
+        fs::write(root.join("euphline/test.url"), &url)?;
     } else {
         let local = env::var("LOCALAPPDATA")?;
         let browser = [
@@ -213,7 +214,7 @@ fn main() -> Result<()> {
             };
             last = Instant::now();
             if let Err(e) = dispatch(r, &path, &root, &busy) {
-                let _ = fs::write(root.join("ava/error.log"), e.to_string());
+                let _ = fs::write(root.join("euphline/error.log"), e.to_string());
             }
         } else if last.elapsed().as_secs() > 180 && !busy.load(Ordering::SeqCst) {
             break;

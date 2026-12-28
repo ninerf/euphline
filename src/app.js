@@ -1,10 +1,10 @@
-﻿'use strict'
+'use strict'
 const $=id=>document.getElementById(id), audio=$('audio'), statusLine=$('status')
 let pending=0,current,rows=[],busy=false,recording,dirty=false,timer,active=-1,saving=Promise.resolve()
-const post=(body,headers={})=>({method:'POST',headers:{'X-Ava':'1',...headers},body})
+const post=(body,headers={})=>({method:'POST',headers:{'X-Euphline':'1',...headers},body})
 async function request(path,options){
  const r=await fetch(path,options)
- if(!r.ok)throw Error('Request failed ('+r.status+'). Check the local engine or reopen Ava.')
+ if(!r.ok)throw Error('Request failed ('+r.status+'). Check the local engine or reopen Euphline.')
  return r
 }
 const json=async(path,opt)=>(await request(path,opt)).json()
